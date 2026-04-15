@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-syn = { version = "2", default-features = false, features = ["derive", "parsing", "proc-macro"] }
+syn = "2"
 quote = "1"
 proc-macro2 = "1"
 

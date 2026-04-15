@@ -74,26 +74,59 @@ pub fn derive_binlayout(input: TokenStream) -> TokenStream {
         .map(|field| {
             let name = &field.ident;
             let ty = &field.ty;
-            if let syn::Type::Path(type_path) = ty {
-                let segment = type_path.path.segments.last().unwrap();
-                let ident = segment.ident.to_string();
-                let (read_fn, size): (Ident, usize) = match ident.as_str() {
-                    "u8" => (format_ident!("read_u8"), 1),
-                    "u16" => (format_ident!("read_u16"), 2),
-                    "u32" => (format_ident!("read_u32"), 4),
-                    "u64" => (format_ident!("read_u64"), 8),
 
-                    _ => panic!("unsupported type in BinLayout: {}", ident),
-                };
-                quote! {
-                    #name: binlayout::#read_fn(
-                        &bytes[core::mem::offset_of!(Self, #name)
-                        ..core::mem::offset_of!(Self, #name) + #size],
-                        endian
-                    )
+            match ty {
+                syn::Type::Path(type_path) => {
+                    let segment = type_path.path.segments.last().unwrap();
+                    let ident = segment.ident.to_string();
+
+                    let (read_fn, size): (Ident, usize) = match ident.as_str() {
+                        "u8" => (format_ident!("read_u8"), 1),
+                        "u16" => (format_ident!("read_u16"), 2),
+                        "u32" => (format_ident!("read_u32"), 4),
+                        "u64" => (format_ident!("read_u64"), 8),
+                        _ => panic!("unsupported type in BinLayout: {}", ident),
+                    };
+
+                    quote! {
+                        #name: binlayout::#read_fn(
+                            &bytes[
+                                core::mem::offset_of!(Self, #name)
+                                ..core::mem::offset_of!(Self, #name) + #size
+                            ],
+                            endian
+                        )
+                    }
                 }
-            } else {
-                panic!("error processing type");
+
+                syn::Type::Array(type_array) => {
+                    // Extract element type
+                    let elem = &type_array.elem;
+
+                    // Ensure it's u8
+                    let is_u8 = matches!(
+                        &**elem,
+                        syn::Type::Path(p) if p.path.segments.last().unwrap().ident == "u8"
+                    );
+
+                    if !is_u8 {
+                        panic!("only [u8; N] is supported");
+                    }
+
+                    // Extract N
+                    let len = &type_array.len;
+
+                    quote! {
+                        #name: binlayout::read_slice::< #len >(
+                            &bytes[
+                                core::mem::offset_of!(Self, #name)
+                                ..core::mem::offset_of!(Self, #name) + #len
+                            ]
+                        )
+                    }
+                }
+
+                _ => panic!("unsupported type in BinLayout"),
             }
         })
         .collect();
@@ -104,33 +137,60 @@ pub fn derive_binlayout(input: TokenStream) -> TokenStream {
             let name = &field.ident;
             let ty = &field.ty;
 
-            if let syn::Type::Path(type_path) = ty {
-                let segment = type_path.path.segments.last().unwrap();
-                let ident = segment.ident.to_string();
+            match ty {
+                syn::Type::Path(type_path) => {
+                    let segment = type_path.path.segments.last().unwrap();
+                    let ident = segment.ident.to_string();
 
-                let (write_fn, size): (Ident, usize) = match ident.as_str() {
-                    "u8" => (format_ident!("write_u8"), 1),
-                    "u16" => (format_ident!("write_u16"), 2),
-                    "u32" => (format_ident!("write_u32"), 4),
-                    "u64" => (format_ident!("write_u64"), 8),
+                    let (write_fn, size): (Ident, usize) = match ident.as_str() {
+                        "u8" => (format_ident!("write_u8"), 1),
+                        "u16" => (format_ident!("write_u16"), 2),
+                        "u32" => (format_ident!("write_u32"), 4),
+                        "u64" => (format_ident!("write_u64"), 8),
+                        _ => panic!("unsupported type in BinLayout: {}", ident),
+                    };
 
-                    _ => panic!("unsupported type in BinLayout: {}", ident),
-                };
+                    let field_name = name.as_ref().unwrap();
 
-                let field_name = name.as_ref().unwrap();
-
-                quote! {
-                    binlayout::#write_fn(
-                        &mut bytes[
-                            core::mem::offset_of!(Self, #field_name)
-                            ..core::mem::offset_of!(Self, #field_name) + #size
-                        ],
-                        self.#field_name,
-                        endian
-                    );
+                    quote! {
+                        binlayout::#write_fn(
+                            &mut bytes[
+                                core::mem::offset_of!(Self, #field_name)
+                                ..core::mem::offset_of!(Self, #field_name) + #size
+                            ],
+                            self.#field_name,
+                            endian
+                        );
+                    }
                 }
-            } else {
-                panic!("error processing type");
+
+                syn::Type::Array(type_array) => {
+                    let elem = &type_array.elem;
+
+                    let is_u8 = matches!(
+                        &**elem,
+                        syn::Type::Path(p) if p.path.segments.last().unwrap().ident == "u8"
+                    );
+
+                    if !is_u8 {
+                        panic!("only [u8; N] is supported");
+                    }
+
+                    let len = &type_array.len;
+                    let field_name = name.as_ref().unwrap();
+
+                    quote! {
+                        binlayout::write_slice::<#len>(
+                            &mut bytes[
+                                core::mem::offset_of!(Self, #field_name)
+                                ..core::mem::offset_of!(Self, #field_name) + #len
+                            ],
+                            &self.#field_name
+                        );
+                    }
+                }
+
+                _ => panic!("unsupported type in BinLayout"),
             }
         })
         .collect();
